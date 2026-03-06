@@ -30,7 +30,6 @@
       overflow:hidden;
     }
 
-    /* layout */
     .stage{
       height:100%;
       padding: clamp(16px, 2.2vw, 28px);
@@ -62,7 +61,6 @@
       min-width:0;
     }
 
-    /* header */
     .top{
       display:flex;
       align-items:flex-end;
@@ -111,7 +109,6 @@
       display:inline-block;
     }
 
-    /* big number */
     .label{
       color: var(--muted);
       font-size: 12px;
@@ -141,7 +138,6 @@
       padding: 6px 10px;
     }
 
-    /* category tiles */
     .grid{
       margin-top: 16px;
       display:grid;
@@ -173,6 +169,7 @@
       font-variant-numeric: tabular-nums;
       transform: translateZ(0);
       user-select:none;
+      color: var(--fg);
     }
     .tile .hint{
       margin-top: 6px;
@@ -181,7 +178,37 @@
       line-height: 1.25;
     }
 
-    /* right panel controls */
+    @keyframes numberGlow {
+      0% {
+        color: var(--fg);
+        filter: brightness(1);
+        text-shadow:
+          0 0 0 rgba(255, 60, 60, 0),
+          0 0 0 rgba(255, 60, 60, 0),
+          0 0 0 rgba(255, 60, 60, 0);
+      }
+      30% {
+        color: #ff6b6b;
+        filter: brightness(1.35);
+        text-shadow:
+          0 0 8px rgba(255, 50, 50, 0.95),
+          0 0 18px rgba(255, 50, 50, 0.65),
+          0 0 34px rgba(255, 50, 50, 0.35);
+      }
+      100% {
+        color: var(--fg);
+        filter: brightness(1);
+        text-shadow:
+          0 0 0 rgba(255, 60, 60, 0),
+          0 0 0 rgba(255, 60, 60, 0),
+          0 0 0 rgba(255, 60, 60, 0);
+      }
+    }
+
+    .glow-once{
+      animation: numberGlow 0.42s ease-out;
+    }
+
     .controls{
       display:grid;
       grid-template-columns: 1fr;
@@ -283,8 +310,6 @@
 <body>
   <div class="stage">
     <div class="frame">
-
-      <!-- LEFT: The "installation" -->
       <section class="panel">
         <div class="top">
           <div class="brand">
@@ -337,10 +362,8 @@
         </div>
       </section>
 
-      <!-- RIGHT: Simple, locked controls + data basis -->
       <aside class="panel">
         <div class="controls">
-
           <div class="box">
             <h2>Anzeige</h2>
             <div>
@@ -403,14 +426,14 @@
             </div>
 
             <div class="note">
-              Quellen: <a class="link" href="https://www.destatis.de/DE/Themen/Branchen-Unternehmen/Landwirtschaft-Forstwirtschaft-Fischerei/Tiere-Tierische-Erzeugung/_inhalt.html" target="_blank" rel="noreferrer">Destatis Übersicht</a>
-              · <a class="link" href="https://www.destatis.de/DE/Themen/Branchen-Unternehmen/Landwirtschaft-Forstwirtschaft-Fischerei/Tiere-Tierische-Erzeugung/Tabellen/gewerbliche-schlachtung-jahr-halbjahr.html" target="_blank" rel="noreferrer">Destatis Tabelle</a>
+              Quellen:
+              <a class="link" href="https://www.destatis.de/DE/Themen/Branchen-Unternehmen/Landwirtschaft-Forstwirtschaft-Fischerei/Tiere-Tierische-Erzeugung/_inhalt.html" target="_blank" rel="noreferrer">Destatis Übersicht</a>
+              ·
+              <a class="link" href="https://www.destatis.de/DE/Themen/Branchen-Unternehmen/Landwirtschaft-Forstwirtschaft-Fischerei/Tiere-Tierische-Erzeugung/Tabellen/gewerbliche-schlachtung-jahr-halbjahr.html" target="_blank" rel="noreferrer">Destatis Tabelle</a>
             </div>
           </div>
-
         </div>
       </aside>
-
     </div>
   </div>
 
@@ -418,17 +441,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
 
-  // Fixed annual values (read-only)
   const YEAR_REF = 2025;
   const ANNUAL = {
     poultry: 697300000,
     pigs: 44900000,
     cattle_total: 2800000,
-    calves: 276000, // estimate
+    calves: 276000,
   };
   ANNUAL.cattle = Math.max(0, ANNUAL.cattle_total - ANNUAL.calves);
 
-  // Fill display
   $("yearRef").textContent = String(YEAR_REF);
   $("annual_poultry").textContent = ANNUAL.poultry.toLocaleString("de-DE");
   $("annual_pigs").textContent = ANNUAL.pigs.toLocaleString("de-DE");
@@ -450,14 +471,26 @@
     calves: $("count_calves"),
   };
 
-  // Timing
+  const dynamicNumberEls = {
+    total: totalEl,
+    poultry: counts.poultry,
+    pigs: counts.pigs,
+    cattle: counts.cattle,
+    calves: counts.calves,
+  };
+
   let openStart = performance.now();
 
-  // Cache last rendered strings (reduces repaint shimmer)
   let last = { total:"", rate:"", chip:"" };
   let lastCounts = { poultry:"", pigs:"", cattle:"", calves:"" };
 
-  function fmtInt(x){ return Math.floor(x).toLocaleString("de-DE"); }
+  let hundredSteps = {
+    total: -1,
+    poultry: -1,
+    pigs: -1,
+    cattle: -1,
+    calves: -1,
+  };
 
   function secondsInYear(year){
     const start = new Date(Date.UTC(year, 0, 1, 0, 0, 0));
@@ -489,37 +522,81 @@
     resetNote.style.display = isOpen ? "none" : "block";
   }
 
+  function triggerGlow(el){
+    if (!el) return;
+    el.classList.remove("glow-once");
+    void el.offsetWidth;
+    el.classList.add("glow-once");
+  }
+
+  function syncHundredBaselines(){
+    const t = elapsedSeconds();
+
+    const currentTotal = Math.floor(totalRate * t);
+    hundredSteps.total = Math.floor(currentTotal / 100);
+
+    for (const k of Object.keys(rates)) {
+      const value = Math.floor(rates[k] * t);
+      hundredSteps[k] = Math.floor(value / 100);
+    }
+  }
+
+  function checkAndGlow(key, value){
+    const step = Math.floor(value / 100);
+    if (step > hundredSteps[key]) {
+      triggerGlow(dynamicNumberEls[key]);
+      hundredSteps[key] = step;
+    }
+  }
+
   function render(){
     const t = elapsedSeconds();
 
-    const totalS = fmtInt(totalRate * t);
-    const rateS  = totalRate.toFixed(2).toLocaleString("de-DE");
+    const totalValue = Math.floor(totalRate * t);
+    const totalS = totalValue.toLocaleString("de-DE");
+    const rateS  = totalRate.toFixed(2).replace(".", ",");
     const chipS  = "Hochrechnung · " + (modeEl.value === "year" ? "seit Jahresbeginn" : "seit Seitenaufruf");
 
-    if (totalS !== last.total){ totalEl.textContent = totalS; last.total = totalS; }
-    if (rateS  !== last.rate ){ rateEl.textContent  = rateS;  last.rate  = rateS;  }
-    if (chipS  !== last.chip ){ modeChip.innerHTML  = `<span class="dot"></span> ${chipS}`; last.chip = chipS; }
+    if (totalS !== last.total){
+      totalEl.textContent = totalS;
+      last.total = totalS;
+      checkAndGlow("total", totalValue);
+    }
+
+    if (rateS !== last.rate){
+      rateEl.textContent = rateS;
+      last.rate = rateS;
+    }
+
+    if (chipS !== last.chip){
+      modeChip.innerHTML = `<span class="dot"></span> ${chipS}`;
+      last.chip = chipS;
+    }
 
     for (const k of Object.keys(rates)) {
-      const s = fmtInt(rates[k] * t);
+      const value = Math.floor(rates[k] * t);
+      const s = value.toLocaleString("de-DE");
+
       if (s !== lastCounts[k]) {
         counts[k].textContent = s;
         lastCounts[k] = s;
+        checkAndGlow(k, value);
       }
     }
   }
 
-  // 10 FPS: feels live, stays stable visually
   setInterval(render, 100);
 
   modeEl.addEventListener("change", () => {
     if (modeEl.value === "open") openStart = performance.now();
     updateResetUI();
+    syncHundredBaselines();
     render();
   });
 
   resetBtn.addEventListener("click", () => {
     openStart = performance.now();
+    syncHundredBaselines();
     render();
   });
 
@@ -527,12 +604,11 @@
     try{
       if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
       else await document.exitFullscreen();
-    }catch(e){
-      // Ignore if browser blocks it; user can always hit F11.
-    }
+    }catch(e){}
   });
 
   updateResetUI();
+  syncHundredBaselines();
   render();
 })();
 </script>
